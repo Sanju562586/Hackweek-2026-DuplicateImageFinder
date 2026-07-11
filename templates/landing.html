@@ -1,0 +1,1109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Duplicate Image Finder - Professional Image Analysis Tool</title>
+    <meta name="description" content="Detect duplicate and visually similar images using advanced perceptual hashing algorithms including pHash, dHash, aHash, wavelet hash, and ORB feature matching.">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --glass-bg: rgba(255, 255, 255, 0.07);
+            --glass-border: rgba(255, 255, 255, 0.15);
+            --glass-shine: rgba(255, 255, 255, 0.25);
+            --glass-shadow: rgba(0, 0, 0, 0.35);
+            --accent-primary: #7c3aed;
+            --accent-secondary: #06b6d4;
+            --accent-tertiary: #10b981;
+            --accent-warm: #f59e0b;
+            --text-primary: rgba(255, 255, 255, 0.95);
+            --text-secondary: rgba(255, 255, 255, 0.65);
+            --text-muted: rgba(255, 255, 255, 0.40);
+            --blur: blur(20px);
+            --blur-sm: blur(10px);
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html {
+            scroll-behavior: smooth;
+        }
+
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background: #0a0118;
+            color: var(--text-primary);
+            overflow-x: hidden;
+            min-height: 100vh;
+        }
+
+        /* ── Animated Background ── */
+        .bg-canvas {
+            position: fixed;
+            inset: 0;
+            z-index: 0;
+            overflow: hidden;
+        }
+
+        .bg-canvas::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background:
+                radial-gradient(ellipse 80% 60% at 20% 10%, rgba(124, 58, 237, 0.35) 0%, transparent 60%),
+                radial-gradient(ellipse 60% 50% at 80% 20%, rgba(6, 182, 212, 0.25) 0%, transparent 55%),
+                radial-gradient(ellipse 70% 60% at 50% 80%, rgba(16, 185, 129, 0.20) 0%, transparent 60%),
+                radial-gradient(ellipse 50% 40% at 90% 70%, rgba(245, 158, 11, 0.15) 0%, transparent 50%);
+            animation: bgShift 15s ease-in-out infinite alternate;
+        }
+
+        @keyframes bgShift {
+            0%   { opacity: 1; transform: scale(1) rotate(0deg); }
+            50%  { opacity: 0.8; transform: scale(1.05) rotate(1deg); }
+            100% { opacity: 1; transform: scale(1) rotate(0deg); }
+        }
+
+        .blob {
+            position: absolute;
+            border-radius: 50%;
+            filter: blur(80px);
+            opacity: 0.4;
+            animation: floatBlob linear infinite;
+        }
+
+        .blob-1 { width: 500px; height: 500px; background: rgba(124, 58, 237, 0.5); top: -100px; left: -100px; animation-duration: 20s; }
+        .blob-2 { width: 400px; height: 400px; background: rgba(6, 182, 212, 0.4); top: 30%; right: -80px; animation-duration: 25s; animation-delay: -8s; }
+        .blob-3 { width: 350px; height: 350px; background: rgba(16, 185, 129, 0.35); bottom: 10%; left: 20%; animation-duration: 18s; animation-delay: -4s; }
+        .blob-4 { width: 300px; height: 300px; background: rgba(245, 158, 11, 0.3); bottom: 20%; right: 15%; animation-duration: 22s; animation-delay: -12s; }
+
+        @keyframes floatBlob {
+            0%   { transform: translate(0, 0) scale(1); }
+            25%  { transform: translate(40px, -30px) scale(1.05); }
+            50%  { transform: translate(-20px, 50px) scale(0.95); }
+            75%  { transform: translate(-50px, -20px) scale(1.03); }
+            100% { transform: translate(0, 0) scale(1); }
+        }
+
+        /* Grid noise overlay */
+        .bg-grid {
+            position: absolute;
+            inset: 0;
+            background-image:
+                linear-gradient(rgba(255,255,255,0.02) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255,255,255,0.02) 1px, transparent 1px);
+            background-size: 50px 50px;
+        }
+
+        .content-wrap {
+            position: relative;
+            z-index: 1;
+        }
+
+        /* ── Glass Mixin ── */
+        .glass {
+            background: var(--glass-bg);
+            backdrop-filter: var(--blur);
+            -webkit-backdrop-filter: var(--blur);
+            border: 1px solid var(--glass-border);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .glass::before {
+            content: '';
+            position: absolute;
+            top: 0; left: 0; right: 0;
+            height: 1px;
+            background: linear-gradient(90deg, transparent, var(--glass-shine), transparent);
+        }
+
+        /* ── Navigation ── */
+        nav {
+            position: fixed;
+            top: 0;
+            width: 100%;
+            z-index: 1000;
+            padding: 0 20px;
+        }
+
+        .nav-inner {
+            max-width: 1200px;
+            margin: 16px auto 0;
+            background: rgba(10, 1, 24, 0.5);
+            backdrop-filter: blur(24px);
+            -webkit-backdrop-filter: blur(24px);
+            border: 1px solid rgba(255,255,255,0.12);
+            border-radius: 16px;
+            padding: 14px 28px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.1);
+        }
+
+        .logo {
+            font-size: 20px;
+            font-weight: 700;
+            color: var(--text-primary);
+            text-decoration: none;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .logo-icon {
+            width: 36px;
+            height: 36px;
+            background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 0 20px rgba(124, 58, 237, 0.5);
+        }
+
+        .logo-icon svg {
+            width: 20px;
+            height: 20px;
+            color: white;
+        }
+
+        .logo span {
+            background: linear-gradient(135deg, #e2d9f3, #93c5fd);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        .nav-links {
+            display: flex;
+            gap: 32px;
+            list-style: none;
+        }
+
+        .nav-links a {
+            color: var(--text-secondary);
+            text-decoration: none;
+            font-weight: 500;
+            font-size: 14px;
+            transition: color 0.3s;
+            letter-spacing: 0.01em;
+        }
+
+        .nav-links a:hover {
+            color: var(--text-primary);
+        }
+
+        .nav-cta {
+            background: linear-gradient(135deg, var(--accent-primary), #6d28d9);
+            color: white;
+            padding: 10px 22px;
+            border-radius: 10px;
+            text-decoration: none;
+            font-weight: 600;
+            font-size: 14px;
+            transition: all 0.3s ease;
+            box-shadow: 0 4px 16px rgba(124, 58, 237, 0.4);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .nav-cta::before {
+            content: '';
+            position: absolute;
+            top: 0; left: -100%;
+            width: 100%; height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(255,255,255,0.2), transparent);
+            transition: left 0.4s ease;
+        }
+
+        .nav-cta:hover::before { left: 100%; }
+        .nav-cta:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 28px rgba(124, 58, 237, 0.55);
+        }
+
+        /* ── Hero ── */
+        .hero {
+            padding: 180px 20px 120px;
+            text-align: center;
+        }
+
+        .hero-content {
+            max-width: 900px;
+            margin: 0 auto;
+            animation: fadeInUp 0.9s ease both;
+        }
+
+        .hero-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            background: rgba(124, 58, 237, 0.2);
+            border: 1px solid rgba(124, 58, 237, 0.4);
+            border-radius: 100px;
+            padding: 8px 18px;
+            font-size: 13px;
+            font-weight: 600;
+            color: #c4b5fd;
+            margin-bottom: 32px;
+            backdrop-filter: blur(10px);
+        }
+
+        .hero-pill-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: #7c3aed;
+            box-shadow: 0 0 8px rgba(124, 58, 237, 0.8);
+            animation: pulse 2s ease infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.6; transform: scale(0.8); }
+        }
+
+        .hero h1 {
+            font-size: 68px;
+            font-weight: 900;
+            line-height: 1.05;
+            margin-bottom: 24px;
+            letter-spacing: -0.03em;
+        }
+
+        .hero h1 .gradient-text {
+            background: linear-gradient(135deg, #c4b5fd 0%, #67e8f9 50%, #6ee7b7 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        .hero .subtitle {
+            font-size: 20px;
+            color: var(--text-secondary);
+            margin-bottom: 48px;
+            line-height: 1.7;
+            max-width: 680px;
+            margin-left: auto;
+            margin-right: auto;
+        }
+
+        .hero-buttons {
+            display: flex;
+            gap: 16px;
+            justify-content: center;
+            flex-wrap: wrap;
+            animation: fadeInUp 0.9s ease 0.2s both;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, var(--accent-primary) 0%, var(--accent-secondary) 100%);
+            color: white;
+            padding: 16px 36px;
+            border-radius: 12px;
+            font-size: 16px;
+            font-weight: 700;
+            text-decoration: none;
+            border: none;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            box-shadow: 0 8px 32px rgba(124, 58, 237, 0.4);
+            position: relative;
+            overflow: hidden;
+            display: inline-block;
+        }
+
+        .btn-primary::before {
+            content: '';
+            position: absolute;
+            top: 0; left: -100%;
+            width: 100%; height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(255,255,255,0.25), transparent);
+            transition: left 0.5s ease;
+        }
+
+        .btn-primary:hover::before { left: 100%; }
+        .btn-primary:hover {
+            transform: translateY(-3px);
+            box-shadow: 0 16px 48px rgba(124, 58, 237, 0.55);
+        }
+
+        .btn-secondary {
+            background: rgba(255,255,255,0.08);
+            backdrop-filter: blur(12px);
+            color: var(--text-primary);
+            padding: 16px 36px;
+            border-radius: 12px;
+            font-size: 16px;
+            font-weight: 600;
+            text-decoration: none;
+            border: 1px solid rgba(255,255,255,0.18);
+            cursor: pointer;
+            transition: all 0.3s ease;
+            display: inline-block;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .btn-secondary::before {
+            content: '';
+            position: absolute;
+            top: 0; left: 0; right: 0;
+            height: 1px;
+            background: linear-gradient(90deg, transparent, rgba(255,255,255,0.3), transparent);
+        }
+
+        .btn-secondary:hover {
+            background: rgba(255,255,255,0.14);
+            transform: translateY(-3px);
+            box-shadow: 0 12px 32px rgba(0,0,0,0.3);
+        }
+
+        @keyframes fadeInUp {
+            from { opacity: 0; transform: translateY(40px); }
+            to   { opacity: 1; transform: translateY(0); }
+        }
+
+        /* ── Container ── */
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 0 20px;
+        }
+
+        /* ── Section Header ── */
+        .section-header {
+            text-align: center;
+            margin-bottom: 64px;
+        }
+
+        .section-tag {
+            display: inline-block;
+            background: rgba(6, 182, 212, 0.15);
+            border: 1px solid rgba(6, 182, 212, 0.3);
+            color: #67e8f9;
+            padding: 6px 16px;
+            border-radius: 100px;
+            font-size: 12px;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            margin-bottom: 20px;
+        }
+
+        .section-title {
+            font-size: 44px;
+            font-weight: 800;
+            margin-bottom: 16px;
+            letter-spacing: -0.02em;
+        }
+
+        .section-subtitle {
+            font-size: 18px;
+            color: var(--text-secondary);
+            max-width: 560px;
+            margin: 0 auto;
+            line-height: 1.6;
+        }
+
+        /* ── Features Section ── */
+        .features {
+            padding: 120px 20px;
+        }
+
+        .features-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+            gap: 24px;
+        }
+
+        .feature-card {
+            background: rgba(255,255,255,0.055);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid rgba(255,255,255,0.12);
+            border-radius: 20px;
+            padding: 36px 32px;
+            transition: all 0.4s ease;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .feature-card::before {
+            content: '';
+            position: absolute;
+            top: 0; left: 0; right: 0;
+            height: 1px;
+            background: linear-gradient(90deg, transparent, rgba(255,255,255,0.3), transparent);
+        }
+
+        .feature-card::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(135deg, rgba(124,58,237,0.05) 0%, transparent 60%);
+            opacity: 0;
+            transition: opacity 0.4s ease;
+        }
+
+        .feature-card:hover {
+            transform: translateY(-8px);
+            border-color: rgba(124, 58, 237, 0.3);
+            box-shadow: 0 24px 64px rgba(0,0,0,0.4), 0 0 0 1px rgba(124,58,237,0.1), inset 0 1px 0 rgba(255,255,255,0.1);
+        }
+
+        .feature-card:hover::after { opacity: 1; }
+
+        .feature-icon {
+            width: 56px;
+            height: 56px;
+            border-radius: 14px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 24px;
+            position: relative;
+            z-index: 1;
+        }
+
+        .feature-icon svg {
+            width: 26px;
+            height: 26px;
+        }
+
+        .icon-purple { background: linear-gradient(135deg, rgba(124,58,237,0.3), rgba(124,58,237,0.1)); border: 1px solid rgba(124,58,237,0.3); box-shadow: 0 0 20px rgba(124,58,237,0.2); color: #c4b5fd; }
+        .icon-cyan   { background: linear-gradient(135deg, rgba(6,182,212,0.3), rgba(6,182,212,0.1)); border: 1px solid rgba(6,182,212,0.3); box-shadow: 0 0 20px rgba(6,182,212,0.2); color: #67e8f9; }
+        .icon-green  { background: linear-gradient(135deg, rgba(16,185,129,0.3), rgba(16,185,129,0.1)); border: 1px solid rgba(16,185,129,0.3); box-shadow: 0 0 20px rgba(16,185,129,0.2); color: #6ee7b7; }
+        .icon-amber  { background: linear-gradient(135deg, rgba(245,158,11,0.3), rgba(245,158,11,0.1)); border: 1px solid rgba(245,158,11,0.3); box-shadow: 0 0 20px rgba(245,158,11,0.2); color: #fcd34d; }
+        .icon-rose   { background: linear-gradient(135deg, rgba(244,63,94,0.3), rgba(244,63,94,0.1)); border: 1px solid rgba(244,63,94,0.3); box-shadow: 0 0 20px rgba(244,63,94,0.2); color: #fda4af; }
+        .icon-indigo { background: linear-gradient(135deg, rgba(99,102,241,0.3), rgba(99,102,241,0.1)); border: 1px solid rgba(99,102,241,0.3); box-shadow: 0 0 20px rgba(99,102,241,0.2); color: #a5b4fc; }
+
+        .feature-title {
+            font-size: 20px;
+            font-weight: 700;
+            margin-bottom: 12px;
+            position: relative;
+            z-index: 1;
+        }
+
+        .feature-description {
+            color: var(--text-secondary);
+            line-height: 1.7;
+            font-size: 15px;
+            position: relative;
+            z-index: 1;
+        }
+
+        /* ── Algorithms Section ── */
+        .algorithms {
+            padding: 120px 20px;
+        }
+
+        .algorithms-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 20px;
+        }
+
+        .algorithm-card {
+            background: rgba(255,255,255,0.055);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid rgba(255,255,255,0.1);
+            border-radius: 18px;
+            padding: 32px 24px;
+            text-align: center;
+            transition: all 0.4s ease;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .algorithm-card::before {
+            content: '';
+            position: absolute;
+            top: 0; left: 0; right: 0;
+            height: 1px;
+            background: linear-gradient(90deg, transparent, rgba(255,255,255,0.25), transparent);
+        }
+
+        .algorithm-card:hover {
+            transform: translateY(-6px) scale(1.02);
+            border-color: rgba(6,182,212,0.35);
+            box-shadow: 0 20px 48px rgba(0,0,0,0.4), 0 0 40px rgba(6,182,212,0.1);
+        }
+
+        .algorithm-icon-wrap {
+            width: 64px;
+            height: 64px;
+            border-radius: 16px;
+            background: linear-gradient(135deg, rgba(6,182,212,0.2), rgba(6,182,212,0.05));
+            border: 1px solid rgba(6,182,212,0.25);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: 0 auto 20px;
+            box-shadow: 0 0 24px rgba(6,182,212,0.15);
+            transition: all 0.3s ease;
+        }
+
+        .algorithm-card:hover .algorithm-icon-wrap {
+            box-shadow: 0 0 40px rgba(6,182,212,0.35);
+            transform: scale(1.05);
+        }
+
+        .algorithm-icon-wrap svg {
+            width: 30px;
+            height: 30px;
+            color: #67e8f9;
+        }
+
+        .algorithm-name {
+            font-size: 18px;
+            font-weight: 700;
+            margin-bottom: 8px;
+        }
+
+        .algorithm-desc {
+            font-size: 13px;
+            color: var(--text-secondary);
+            line-height: 1.6;
+        }
+
+        /* ── How It Works ── */
+        .how-it-works {
+            padding: 120px 20px;
+        }
+
+        .steps {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 32px;
+            position: relative;
+        }
+
+        .step {
+            text-align: center;
+            position: relative;
+        }
+
+        .step-number {
+            width: 72px;
+            height: 72px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 28px;
+            font-weight: 900;
+            margin: 0 auto 24px;
+            box-shadow: 0 0 40px rgba(124,58,237,0.45), 0 0 80px rgba(124,58,237,0.2);
+            border: 1px solid rgba(255,255,255,0.2);
+            position: relative;
+        }
+
+        .step-number::before {
+            content: '';
+            position: absolute;
+            inset: 4px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, rgba(255,255,255,0.2), transparent);
+        }
+
+        .step-title {
+            font-size: 20px;
+            font-weight: 700;
+            margin-bottom: 12px;
+        }
+
+        .step-description {
+            color: var(--text-secondary);
+            line-height: 1.7;
+            font-size: 15px;
+        }
+
+        /* ── Stats ── */
+        .stats-section {
+            padding: 80px 20px;
+        }
+
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 24px;
+        }
+
+        .stat-card {
+            background: rgba(255,255,255,0.055);
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(255,255,255,0.1);
+            border-radius: 20px;
+            padding: 40px 24px;
+            text-align: center;
+            position: relative;
+            overflow: hidden;
+            transition: all 0.3s ease;
+        }
+
+        .stat-card::before {
+            content: '';
+            position: absolute;
+            top: 0; left: 0; right: 0;
+            height: 1px;
+            background: linear-gradient(90deg, transparent, rgba(255,255,255,0.3), transparent);
+        }
+
+        .stat-card:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 16px 48px rgba(0,0,0,0.3);
+        }
+
+        .stat-value {
+            font-size: 52px;
+            font-weight: 900;
+            background: linear-gradient(135deg, #c4b5fd, #67e8f9);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            margin-bottom: 8px;
+            line-height: 1;
+        }
+
+        .stat-label {
+            font-size: 15px;
+            color: var(--text-secondary);
+            font-weight: 500;
+        }
+
+        /* ── CTA Section ── */
+        .cta-section {
+            padding: 120px 20px;
+            text-align: center;
+        }
+
+        .cta-card {
+            background: rgba(255,255,255,0.05);
+            backdrop-filter: blur(24px);
+            border: 1px solid rgba(255,255,255,0.12);
+            border-radius: 28px;
+            padding: 80px 40px;
+            max-width: 720px;
+            margin: 0 auto;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .cta-card::before {
+            content: '';
+            position: absolute;
+            top: 0; left: 0; right: 0;
+            height: 1px;
+            background: linear-gradient(90deg, transparent, rgba(255,255,255,0.35), transparent);
+        }
+
+        .cta-card::after {
+            content: '';
+            position: absolute;
+            bottom: -60px; left: 50%;
+            transform: translateX(-50%);
+            width: 300px;
+            height: 300px;
+            background: radial-gradient(circle, rgba(124,58,237,0.3) 0%, transparent 70%);
+            border-radius: 50%;
+            pointer-events: none;
+        }
+
+        .cta-card h2 {
+            font-size: 44px;
+            font-weight: 800;
+            margin-bottom: 20px;
+            letter-spacing: -0.02em;
+            position: relative;
+            z-index: 1;
+        }
+
+        .cta-card p {
+            font-size: 18px;
+            color: var(--text-secondary);
+            margin-bottom: 40px;
+            line-height: 1.6;
+            position: relative;
+            z-index: 1;
+        }
+
+        .cta-card .btn-primary {
+            font-size: 17px;
+            padding: 18px 48px;
+            position: relative;
+            z-index: 1;
+        }
+
+        /* ── Footer ── */
+        footer {
+            background: rgba(255,255,255,0.03);
+            backdrop-filter: blur(20px);
+            border-top: 1px solid rgba(255,255,255,0.08);
+            padding: 40px 20px;
+            text-align: center;
+        }
+
+        footer p {
+            color: var(--text-muted);
+            font-size: 14px;
+            margin-bottom: 8px;
+        }
+
+        footer a {
+            color: #c4b5fd;
+            text-decoration: none;
+            font-weight: 500;
+            transition: color 0.2s;
+        }
+
+        footer a:hover {
+            color: #e2d9f3;
+        }
+
+        /* Glow separator */
+        .glow-sep {
+            height: 1px;
+            background: linear-gradient(90deg, transparent, rgba(124,58,237,0.5), rgba(6,182,212,0.5), transparent);
+            margin: 0;
+        }
+
+        /* ── Responsive ── */
+        @media (max-width: 768px) {
+            .hero h1 { font-size: 42px; }
+            .hero .subtitle { font-size: 17px; }
+            .section-title { font-size: 32px; }
+            .nav-links { display: none; }
+            .features-grid { grid-template-columns: 1fr; }
+            .algorithms-grid { grid-template-columns: repeat(2, 1fr); }
+            .steps { grid-template-columns: 1fr; }
+            .cta-card h2 { font-size: 32px; }
+        }
+
+        @media (max-width: 480px) {
+            .hero { padding: 140px 16px 80px; }
+            .algorithms-grid { grid-template-columns: 1fr; }
+            .stat-value { font-size: 40px; }
+        }
+    </style>
+</head>
+<body>
+    <!-- Background -->
+    <div class="bg-canvas">
+        <div class="blob blob-1"></div>
+        <div class="blob blob-2"></div>
+        <div class="blob blob-3"></div>
+        <div class="blob blob-4"></div>
+        <div class="bg-grid"></div>
+    </div>
+
+    <div class="content-wrap">
+        <!-- Navigation -->
+        <nav>
+            <div class="nav-inner">
+                <a href="/" class="logo">
+                    <div class="logo-icon">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                            <circle cx="11" cy="11" r="8"></circle>
+                            <path d="m21 21-4.35-4.35"></path>
+                        </svg>
+                    </div>
+                    <span>Duplicate Image Finder</span>
+                </a>
+                <ul class="nav-links">
+                    <li><a href="#features">Features</a></li>
+                    <li><a href="#algorithms">Algorithms</a></li>
+                    <li><a href="#how-it-works">How It Works</a></li>
+                </ul>
+                <a href="/app" class="nav-cta">Launch App →</a>
+            </div>
+        </nav>
+
+        <!-- Hero Section -->
+        <section class="hero">
+            <div class="hero-content">
+                <div class="hero-pill">
+                    <div class="hero-pill-dot"></div>
+                    Advanced Perceptual Hashing Technology
+                </div>
+                <h1>
+                    Find Duplicate Images<br>
+                    <span class="gradient-text">With AI Precision</span>
+                </h1>
+                <p class="subtitle">
+                    Powered by pHash, dHash, aHash, wavelet hash, and ORB feature matching.
+                    Detect exact duplicates, near-duplicates, and visually similar images in seconds.
+                </p>
+                <div class="hero-buttons">
+                    <a href="/app" class="btn-primary">🚀 Start Analyzing Images</a>
+                    <a href="#how-it-works" class="btn-secondary">Learn How It Works</a>
+                </div>
+            </div>
+        </section>
+
+        <div class="glow-sep"></div>
+
+        <!-- Features Section -->
+        <section class="features" id="features">
+            <div class="container">
+                <div class="section-header">
+                    <div class="section-tag">✦ Features</div>
+                    <h2 class="section-title">Powerful Detection Suite</h2>
+                    <p class="section-subtitle">Everything you need for professional-grade duplicate image analysis</p>
+                </div>
+
+                <div class="features-grid">
+                    <div class="feature-card">
+                        <div class="feature-icon icon-purple">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M12 2L2 7l10 5 10-5-10-5z"></path>
+                                <path d="M2 17l10 5 10-5"></path>
+                                <path d="M2 12l10 5 10-5"></path>
+                            </svg>
+                        </div>
+                        <h3 class="feature-title">Multi-Algorithm Detection</h3>
+                        <p class="feature-description">Combines 5 perceptual hashing algorithms with ORB feature matching for superior accuracy in detecting duplicates and near-duplicates.</p>
+                    </div>
+
+                    <div class="feature-card">
+                        <div class="feature-icon icon-cyan">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+                            </svg>
+                        </div>
+                        <h3 class="feature-title">Lightning Fast Processing</h3>
+                        <p class="feature-description">Parallel multi-threaded processing analyzes hundreds of images simultaneously, delivering results in seconds instead of minutes.</p>
+                    </div>
+
+                    <div class="feature-card">
+                        <div class="feature-icon icon-green">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+                                <circle cx="8.5" cy="8.5" r="1.5"></circle>
+                                <polyline points="21 15 16 10 5 21"></polyline>
+                            </svg>
+                        </div>
+                        <h3 class="feature-title">Visual Side-by-Side Comparison</h3>
+                        <p class="feature-description">Interactive side-by-side viewer with zoom, difference visualization, and heatmap overlays highlighting where images differ.</p>
+                    </div>
+
+                    <div class="feature-card">
+                        <div class="feature-icon icon-amber">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M3 3v18h18"></path>
+                                <path d="M18 17V9"></path>
+                                <path d="M13 17V5"></path>
+                                <path d="M8 17v-3"></path>
+                            </svg>
+                        </div>
+                        <h3 class="feature-title">Detailed Analytics</h3>
+                        <p class="feature-description">Per-algorithm similarity breakdowns, comparison matrices, exportable JSON/CSV reports, and weighted confidence scores.</p>
+                    </div>
+
+                    <div class="feature-card">
+                        <div class="feature-icon icon-rose">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"></path>
+                            </svg>
+                        </div>
+                        <h3 class="feature-title">Smart Variant Detection</h3>
+                        <p class="feature-description">Detects cropped, rotated, scaled, color-adjusted, and watermarked variants of the same image using computer vision techniques.</p>
+                    </div>
+
+                    <div class="feature-card">
+                        <div class="feature-icon icon-indigo">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                                <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+                            </svg>
+                        </div>
+                        <h3 class="feature-title">100% Private & Local</h3>
+                        <p class="feature-description">All processing happens entirely on your machine. Your images are never uploaded to any external server or cloud service.</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <div class="glow-sep"></div>
+
+        <!-- Algorithms Section -->
+        <section class="algorithms" id="algorithms">
+            <div class="container">
+                <div class="section-header">
+                    <div class="section-tag">✦ Technology</div>
+                    <h2 class="section-title">Advanced Algorithms</h2>
+                    <p class="section-subtitle">State-of-the-art image hashing and feature matching techniques</p>
+                </div>
+
+                <div class="algorithms-grid">
+                    <div class="algorithm-card">
+                        <div class="algorithm-icon-wrap">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"></path>
+                            </svg>
+                        </div>
+                        <h3 class="algorithm-name">pHash</h3>
+                        <p class="algorithm-desc">Perceptual hash using DCT frequency transforms — robust against compression & minor edits</p>
+                    </div>
+
+                    <div class="algorithm-card">
+                        <div class="algorithm-icon-wrap">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <line x1="4" y1="21" x2="4" y2="14"></line>
+                                <line x1="4" y1="10" x2="4" y2="3"></line>
+                                <line x1="12" y1="21" x2="12" y2="12"></line>
+                                <line x1="12" y1="8" x2="12" y2="3"></line>
+                                <line x1="20" y1="21" x2="20" y2="16"></line>
+                                <line x1="20" y1="12" x2="20" y2="3"></line>
+                            </svg>
+                        </div>
+                        <h3 class="algorithm-name">dHash</h3>
+                        <p class="algorithm-desc">Gradient-based difference hash — extremely fast similarity detection across image pairs</p>
+                    </div>
+
+                    <div class="algorithm-card">
+                        <div class="algorithm-icon-wrap">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <line x1="18" y1="20" x2="18" y2="10"></line>
+                                <line x1="12" y1="20" x2="12" y2="4"></line>
+                                <line x1="6" y1="20" x2="6" y2="14"></line>
+                            </svg>
+                        </div>
+                        <h3 class="algorithm-name">Average Hash</h3>
+                        <p class="algorithm-desc">Simple mean-value hashing — ideal for finding exact and near-exact duplicates quickly</p>
+                    </div>
+
+                    <div class="algorithm-card">
+                        <div class="algorithm-icon-wrap">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <circle cx="13.5" cy="6.5" r="2.5"></circle>
+                                <circle cx="17.5" cy="10.5" r="2.5"></circle>
+                                <circle cx="8.5" cy="7.5" r="2.5"></circle>
+                                <circle cx="6.5" cy="12.5" r="2.5"></circle>
+                                <path d="M12 22v-6"></path>
+                            </svg>
+                        </div>
+                        <h3 class="algorithm-name">Color Hash</h3>
+                        <p class="algorithm-desc">HSV color distribution analysis — catches images that share a similar color palette</p>
+                    </div>
+
+                    <div class="algorithm-card">
+                        <div class="algorithm-icon-wrap">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M2 12h4"></path>
+                                <path d="M6 8v8"></path>
+                                <path d="M10 4h4"></path>
+                                <path d="M14 8v8"></path>
+                                <path d="M18 6h4"></path>
+                                <path d="M18 10v10"></path>
+                            </svg>
+                        </div>
+                        <h3 class="algorithm-name">Wavelet Hash</h3>
+                        <p class="algorithm-desc">Multi-resolution Haar wavelet analysis — captures structural frequency patterns</p>
+                    </div>
+
+                    <div class="algorithm-card">
+                        <div class="algorithm-icon-wrap">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
+                            </svg>
+                        </div>
+                        <h3 class="algorithm-name">ORB Features</h3>
+                        <p class="algorithm-desc">Keypoint detection & descriptor matching — handles rotated, cropped, or perspective-warped images</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <div class="glow-sep"></div>
+
+        <!-- How It Works -->
+        <section class="how-it-works" id="how-it-works">
+            <div class="container">
+                <div class="section-header">
+                    <div class="section-tag">✦ Process</div>
+                    <h2 class="section-title">How It Works</h2>
+                    <p class="section-subtitle">Three simple steps to uncover every duplicate in your collection</p>
+                </div>
+
+                <div class="steps">
+                    <div class="step">
+                        <div class="step-number">1</div>
+                        <h3 class="step-title">Upload Images</h3>
+                        <p class="step-description">Drag & drop or browse to upload multiple images. Supports PNG, JPG, JPEG, GIF, BMP, and WebP — up to 100MB total.</p>
+                    </div>
+
+                    <div class="step">
+                        <div class="step-number">2</div>
+                        <h3 class="step-title">Configure Analysis</h3>
+                        <p class="step-description">Adjust similarity threshold, choose which algorithms to use, fine-tune per-algorithm weights for your specific use case.</p>
+                    </div>
+
+                    <div class="step">
+                        <div class="step-number">3</div>
+                        <h3 class="step-title">View Results</h3>
+                        <p class="step-description">Explore duplicate groups, similarity scores, visual comparisons, heatmaps, and export detailed reports in JSON or CSV.</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Stats Section -->
+        <section class="stats-section">
+            <div class="container">
+                <div class="stats-grid">
+                    <div class="stat-card">
+                        <div class="stat-value">6+</div>
+                        <div class="stat-label">Detection Algorithms</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value">100%</div>
+                        <div class="stat-label">Local Processing</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value">6+</div>
+                        <div class="stat-label">Image Formats</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value">0</div>
+                        <div class="stat-label">Data Leaves Device</div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <div class="glow-sep"></div>
+
+        <!-- CTA Section -->
+        <section class="cta-section">
+            <div class="cta-card">
+                <h2>Ready to Find Duplicates?</h2>
+                <p>Start analyzing your image collection with professional-grade perceptual hashing tools — completely free.</p>
+                <a href="/app" class="btn-primary">🔍 Launch Application</a>
+            </div>
+        </section>
+
+        <!-- Footer -->
+        <footer>
+            <p>Duplicate Image Finder — Professional Image Analysis Tool</p>
+            <p>Built with Flask, OpenCV &amp; Advanced Perceptual Hashing Algorithms</p>
+            <p style="margin-top: 12px;">
+                <a href="/app">Launch App</a> &nbsp;|&nbsp;
+                <a href="#features">Features</a> &nbsp;|&nbsp;
+                <a href="#algorithms">Algorithms</a> &nbsp;|&nbsp;
+                <a href="#how-it-works">How It Works</a>
+            </p>
+        </footer>
+    </div>
+</body>
+</html>
